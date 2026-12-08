@@ -52,11 +52,14 @@ jobs:
 
   sign-images:
     needs: mirror-artifacts
-    # A manual dispatch has no "before" commit; backfills run sign-images.yml directly.
-    if: github.event_name == 'push'
     permissions:
+      actions: read
       contents: read
       id-token: write
     uses: ./.github/workflows/sign-images.yml
     with:
+      # Sign everything added since the last run of this workflow that fully
+      # succeeded (mirror and sign). The push's own "before" commit is only the
+      # fallback, which also covers dispatch runs where it is empty.
       before: ${{ github.event.before }}
+      last-success-workflow: mirror-artifacts.yml
