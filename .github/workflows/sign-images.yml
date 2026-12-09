@@ -1,6 +1,8 @@
 name: Sign Images
 
 # Signs mirrored images with cosign (keyless, GitHub OIDC).
+# Only images on the Prime registries (registry.suse.com, stgregistry.suse.com)
+# are signed; DockerHub copies are intentionally left unsigned.
 #
 # Two ways to use this:
 #  - workflow_call from mirror-artifacts.yml with `before` set to the previous
@@ -141,8 +143,6 @@ jobs:
         uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
           secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
             secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_USERNAME ;
             secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_PASSWORD ;
             secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | PRIME_STAGING_USERNAME ;
@@ -153,7 +153,6 @@ jobs:
 
       - name: Log in to registries
         run: |
-          echo "${DOCKER_PASSWORD}" | docker login docker.io --username "${DOCKER_USERNAME}" --password-stdin
           echo "${PRIME_PASSWORD}" | docker login registry.suse.com --username "${PRIME_USERNAME}" --password-stdin
           echo "${PRIME_STAGING_PASSWORD}" | docker login stgregistry.suse.com --username "${PRIME_STAGING_USERNAME}" --password-stdin
 
@@ -201,7 +200,12 @@ jobs:
             path="${repo#*/}"
             case "${repo}" in
               stgregistry.suse.com/*) identity="stgregistry.suse.com/${path}" ;;
-              *) identity="registry.suse.com/${path}" ;;
+              registry.suse.com/*) identity="registry.suse.com/${path}" ;;
+              *)
+                echo "::error::refusing to sign ${target}: only Prime registries are signed"
+                failed=$((failed + 1))
+                continue
+                ;;
             esac
 
             echo "signing: ${target} (${digest})"
