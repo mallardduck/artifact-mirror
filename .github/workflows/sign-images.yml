@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: ""
+      targets:
+        description: "Explicit image list (one per line). When set, `before` and `last-success-workflow` are ignored."
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       before:
@@ -78,6 +83,7 @@ jobs:
           BEFORE: ${{ inputs.before }}
           BATCH_SIZE: ${{ inputs.batch-size }}
           LAST_SUCCESS_WORKFLOW: ${{ inputs.last-success-workflow }}
+          TARGETS: ${{ inputs.targets }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -89,19 +95,24 @@ jobs:
             exit 1
           fi
 
-          # The last successful run of the calling workflow includes its sign
-          # job, so everything added since then still needs signing. This
-          # recovers targets from runs that failed or were skipped.
-          if [ -n "${LAST_SUCCESS_WORKFLOW}" ]; then
-            last_good=$(gh run list --workflow "${LAST_SUCCESS_WORKFLOW}" --branch master \
-              --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
-            if [ -n "${last_good}" ]; then
-              BEFORE="${last_good}"
+          if [ -n "${TARGETS}" ]; then
+            # Explicit list from the caller; nothing is derived from commits.
+            printf '%s\n' "${TARGETS}" | scripts/normalize-sign-targets.sh > targets.txt
+          else
+            # The last successful run of the calling workflow includes its sign
+            # job, so everything added since then still needs signing. This
+            # recovers targets from runs that failed or were skipped.
+            if [ -n "${LAST_SUCCESS_WORKFLOW}" ]; then
+              last_good=$(gh run list --workflow "${LAST_SUCCESS_WORKFLOW}" --branch master \
+                --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+              if [ -n "${last_good}" ]; then
+                BEFORE="${last_good}"
+              fi
             fi
-          fi
-          echo "comparing against: ${BEFORE:-<nothing, all targets>}"
+            echo "comparing against: ${BEFORE:-<nothing, all targets>}"
 
-          scripts/find-sign-targets.sh "${BEFORE}" > targets.txt
+            scripts/find-sign-targets.sh "${BEFORE}" > targets.txt
+          fi
 
           total=$(wc -l < targets.txt)
           batches=$(( (total + BATCH_SIZE - 1) / BATCH_SIZE ))
